@@ -448,6 +448,20 @@ No edge is added when the referenced parent or definition already exists in comm
 
 Deleting an owner requires deletion of owned records that cannot survive independently. Records that form one indivisible selection choice should share an atomic group instead of being connected only by directed edges.
 
+### 11.5 DiffMerge (diff-tool) rules
+
+Rows written by the diff tool (`source = DIFF_TOOL`, see `docs/diff-merge/design.md` §7 and §9.3) use the same graph. In addition to the rules above:
+
+| Rule | Stage expands to | Unstage expands to |
+|---|---|---|
+| A CREATE requires the pending CREATE of everything it references (module → definition, container, subgraph; link → modules, ports; CKV → module, value definitions; usecase membership → subgraph) | the referenced CREATE units | the dependents |
+| A DELETE of X requires the DELETE of all rows that reference X (module → links, subsystem links; subgraph → modules) | the referrer DELETE units | the dependents |
+| A payload UPDATE requires the pending UPDATE of its parameter definition, if there is one | the definition UPDATE | the dependent payload UPDATEs |
+
+Diff-tool atomic groups use `linkedEntityGroupId = dm:<sessionId>:<hash(anchorPath)>`. Selecting part of such a group by change id is rejected (REQ-ACG-02).
+
+> **Note (2026-11-29): schema assumptions to re-check before implementation.** This design assumes a per-API-call `groupId` column and an edit-action history (`validUntil`). The current `edit_actions` schema has neither: it has one row per slot (unique `sessionId, targetTable, targetSystemId, fieldPath`), and there is no `groupId`. Until those exist, reconstruction (§8) must work from the current slot rows plus committed state, and `groupIds` in the planner request (§12.2) is unavailable. DiffMerge does not need either: a session is clean when a diff is applied (REQ-TM-07), so every DIFF_TOOL row is the first row for its slot.
+
 ---
 
 ## 12. Selection Planner

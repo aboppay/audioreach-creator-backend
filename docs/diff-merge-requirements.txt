@@ -60,3 +60,23 @@ In two-way comparision, customers can give info of their customization using whi
 information to not generate such actions as delta  (Otherwise, customer customizations will be lost)
 
 Tell me what you understood before we proceed. Lets have a discussion.
+
+------------------------------------------------------------------------
+Decisions (2026-11-29)
+------------------------------------------------------------------------
+The formal requirements and design now live in docs/diff-merge/:
+  requirements.md, design.md, api.md, patch-file-format.md, db-schema.md
+
+D1  Base = common ancestor (old), Reference = new. delta = Ref - Base; merged = Target + delta.
+D2  Customization marks are stored in the Target .awsp (ui-metadata.json), keyed by natural ids only.
+D3  Everything in the DB schema (.acdb + .awsp data) is compared.
+D4  The diff result is stored only as edit_actions (source = DIFF_TOOL); conflicts are returned in responses.
+D5  A change to a subgraph shared with usecases outside the delta is applied, with a SHARED_SUBGRAPH_SCOPE warning.
+D6  Usecases match by exact GKV only.
+D7  The merge is committed into Target in place (DIFF_MERGE session).
+D8  Nothing is fixed automatically; the user applies fixes through POST /apply-fix.
+D9  Structure decides matching; subgraph id/name and module instance id/alias are tie-breakers only.
+D10 One diff per DIFF_MERGE session; the session must be clean, otherwise 409.
+D11 2-way: Target-only, unmarked entities become UNSTAGED DELETE proposals.
+D12 New subgraphs (and modules, containers, subsystems) keep the Reference natural id if free, else get a new one.
+D13 Calibration payloads are compared per whole parameter blob in v1.

@@ -3,6 +3,8 @@ Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 SPDX-License-Identifier: BSD-3-Clause
 -->
 
+> **Superseded** by [docs/diff-merge/design.md](diff-merge/design.md) (2026-11-29). Kept for history only; matching by system ids in this document does not work across files.
+
 # ACDB Diff-Merge: Design Document
 
 **Version:** 1.0

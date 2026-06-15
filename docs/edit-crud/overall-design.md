@@ -140,7 +140,7 @@ Three-layer hexagonal architecture (unchanged from the codebase's existing patte
 
 - `PendingChangeWriter` — the single place where accumulator merge, per-slot supersede, and cached bulk writes live. Shared across every aggregate edit repo (§7).
 - `OverlayMerge` — pure in-memory fold algorithm invoked by every read-service adapter (§8).
-- `EditActionsQueryService` — raw pending-change queries (fetch by aggregate, by session, by table, wipe by source).
+- `EditActionsQueryService` — raw pending-change queries (fetch by aggregate, by session, by table, by source).
 
 ### Where in-repo diff-tool lives
 
@@ -166,7 +166,7 @@ The core table is `edit_actions`, retained by name from the current schema but r
 | `operation` | enum | `CREATE` / `UPDATE` / `DELETE`. |
 | `fieldPath` | varchar nullable | Addressing target within the entity — see §4.1. |
 | `newValue` | JSON | Replacement value for the addressed target. |
-| `source` | enum | `MANUAL` / `DIFF_TOOL` / `AUTO_ROUTING` — writer provenance. Drives wipe-by-source on diff re-apply. |
+| `source` | enum | `MANUAL` / `DIFF_TOOL` / `AUTO_ROUTING` — writer provenance. Identifies diff-tool rows for summaries and filters (diff re-apply is rejected, REQ-TM-06). |
 | `changeStatus` | enum | `STAGED` / `UNSTAGED`. Only STAGED apply at commit. |
 | `groupId` | varchar | UUID stamped per API call. Handle for atomic undo/redo/stage/unstage. |
 | `linkedEntityGroupId` | varchar nullable | Groups rows across entities that must stage/unstage together (REQ-ACG-01). Server-enforced. |
@@ -225,7 +225,7 @@ For accumulator rows (`fieldPath = null`), the write handler does a read-modify-
 | `idx_edit_actions_agg_active` | `sessionId, aggregateId` | `WHERE validUntil IS NULL` — aggregate-scoped overlay |
 | `idx_edit_actions_table_active` | `sessionId, targetTable` | `WHERE validUntil IS NULL` — table-scoped queries |
 | `idx_edit_actions_status_active` | `sessionId, changeStatus` | `WHERE validUntil IS NULL` — stage/commit filters |
-| `idx_edit_actions_source_active` | `sessionId, source` | `WHERE validUntil IS NULL` — wipe-by-source on diff re-apply |
+| `idx_edit_actions_source_active` | `sessionId, source` | `WHERE validUntil IS NULL` — source-scoped summaries and filters |
 | `idx_edit_actions_linked_group_active` | `sessionId, linkedEntityGroupId` | `WHERE validUntil IS NULL AND linkedEntityGroupId IS NOT NULL` — cross-entity group expansion |
 
 ---
@@ -424,7 +424,7 @@ For bulk writes (DiffMerge apply of thousands of change units; auto-routing bulk
   - User-manual writes (through handlers) → callers omit `source`; defaults to `MANUAL`.
   - Diff-stager writes → `source: DIFF_TOOL` passed explicitly on each edit-repo call.
   - Auto-routing writes → `source: AUTO_ROUTING` passed explicitly.
-  Used at re-apply time (`WHERE source = 'DIFF_TOOL'` for REQ-TM-06 idempotent apply — status-agnostic; see §11).
+  Used to filter and summarize diff-tool rows (`WHERE source = 'DIFF_TOOL'`); diff re-apply in a session is rejected (REQ-TM-06, see §11).
 
 ---
 
@@ -649,7 +649,9 @@ A single row can carry both — e.g., a diff-tool-emitted row has both `groupId`
 
 ## 11. DiffMerge Flow
 
-DiffMerge is a three-way merge workflow: the user provides three files — Reference (original), Base (evolved from Reference), Target (destination for selected changes). The diff-compare tool computes what changed between Reference and Base and records the changes against Target's DIFF_MERGE session. The default is `changeStatus = UNSTAGED` — the user then selects which to apply via the change-summary panel. Per REQ-EA-05 (revised), the caller of `POST /diff-merge/apply` MAY configure the tool to write `STAGED` directly for workflows where up-front review is not required — those rows behave like user-manual STAGED writes and are picked up by the next commit without going through the selection panel.
+> The full diff/merge design (matching, conflicts, patch, APIs, schema) is in `docs/diff-merge/design.md`. This section covers only the framework integration.
+
+DiffMerge is a two-way or three-way merge workflow: the user provides Base (common ancestor, 3-way only), Reference (newer version) and Target (destination for selected changes). The diff-compare tool computes `delta = Reference − Base`, projects it onto Target and records the changes against Target's DIFF_MERGE session. The default is `changeStatus = UNSTAGED` — the user then selects which to apply via the change-summary panel. Per REQ-EA-05 (revised), the caller of `POST /diff-merge/apply` MAY configure the tool to write `STAGED` directly for workflows where up-front review is not required — those rows behave like user-manual STAGED writes and are picked up by the next commit without going through the selection panel.
 
 ### High-level flow
 
@@ -692,20 +694,11 @@ diff-tool/
 
 Same orchestrator, no stager. Returns `CompareResult` as a DTO. Used for previewing differences without committing to a DIFF_MERGE session or writing anything. Satisfies the revised REQ-TM-02.
 
-### Idempotent re-apply within a session (REQ-TM-06)
+### Single apply per session (REQ-TM-06, REQ-TM-07)
 
-If the client re-invokes `POST /diff-merge/apply` on the same active session before any commit (e.g., after adjusting the source files or changing the `changeStatus` mode), the framework wipes all prior tool-emitted rows before restaging — regardless of whether the earlier writes were STAGED or UNSTAGED. This makes the operation truly idempotent: the same inputs (files + configuration) produce the same result, even if a prior invocation used a different `changeStatus` configuration.
+A diff is applied at most once per `DIFF_MERGE` session, and only to a session that has no edit-actions yet. A second `POST /diff-merge/apply` (or `apply-patch`) on the same session is rejected with 409 `DIFF_ALREADY_APPLIED`; applying to a session that already has rows is rejected with 409 `SESSION_NOT_CLEAN`. There is no wipe-by-source re-apply. To recompute, the user ends the session and starts a fresh one.
 
-```
-DELETE FROM edit_actions
-WHERE sessionId = ?
-  AND source = 'DIFF_TOOL'
-  AND validUntil IS NULL
-```
-
-Manual STAGED rows (REQ-SESS-12) are preserved — they belong to the user, not the tool. Auto-routing rows are preserved (different `source`).
-
-**End-to-end idempotency across commit cycles is deferred to the DiffMerge LLD.** The scenario — user commits part of a diff, then re-applies — needs the comparer to reason about Target's current committed state (which differs from Reference by whatever was already applied). Because systemIds are file-scoped and generated on entity creation, they do not match across Reference / Base / Target; the comparer needs a natural-key or content-based matching strategy to skip already-applied changes. That matching strategy is a DiffMerge-specific decision and lives in LLD6a rather than at the framework level.
+Re-applying after a partial commit is handled by the matcher itself: cross-file matching uses natural ids and structure (never system ids), so changes that Target already contains are reported as `ALREADY_APPLIED` and emit no rows. See `docs/diff-merge/design.md` §4–§5.
 
 ### Cross-entity atomic groups
 
@@ -922,7 +915,7 @@ Parallel-eligible drafting after LLD4 lands:
 | **LLD3 — Read Overlay + Designer Visual Diff** | 1 PR | Rewrite of `DbSpfModuleQueryService` and peer query services (Subgraph, Container, Node) to use the new `OverlayMerge`. `?includeDiff=true` support across entity GET endpoints. `pendingChangeStatus` on entity DTOs. `diffEntity` DTO. Designer-mode single accumulated `changeUnit` per entity. |
 | **LLD4 — Commit + Stage/Unstage** | 1 PR (may split into 4a/4b if size warrants) | `ICommitService` + implementation — hand-written per-aggregate ordering, DB-error → `ValidationIssue` mapping, auto-generated `session_commits` description, partial-success vs full-rollback policy (may require REQ-CMT-01 revision). Optional CI-time FK-consistency check using TypeORM metadata as a safety net. Conflict detection → `ValidationReport`. Optional COMMIT-group validation gate. `IChangeStatusRepository`, `ChangeSelectionService`, directed dependency planning, Stage / Unstage handlers + APIs (needed by auto-routing and DiffMerge-dependent deletes). `session_commits` write. Post-commit cleanup. |
 | **LLD5 — Delete Module** | 1 PR | `DeleteSpfModuleCommand` and controller stub replacement. Module aggregate delete by root ID. Connected DataLink / ControlLink cascade. Subsystem link cleanup without edit-time boundary port deletion. Stale routed-control intent cleanup. Empty Container/Subgraph cleanup, UseCase relationship removal, stack-size recalculation. Initial `Designer` mode only; `DiffMerge` enablement waits for change-selection dependencies. |
-| **LLD6a — DiffMerge Foundation** | 1 PR | `DiffCompareService` orchestrator + per-aggregate comparers (Module / Subgraph / Container / Node). `DiffStager`. Apply-diff handler. Change summary DTO + API. Compare-only endpoint. Wipe-by-source on re-apply. DIFF_MERGE manual write path (REQ-SESS-12). Cross-entity atomic groups (server-enforced staging). |
+| **LLD6a — DiffMerge Foundation** | 1 PR | `DiffCompareService` orchestrator + per-aggregate comparers (Module / Subgraph / Container / Node). `DiffStager`. Apply-diff handler. Change summary DTO + API. Compare-only endpoint. Single-apply / clean-session guard (REQ-TM-06/07). DIFF_MERGE manual write path (REQ-SESS-12). Cross-entity atomic groups (server-enforced staging). |
 | **LLD6b — DiffMerge Definitions** | 1 PR | `IKeyDefinitionEditRepository`, `IValueDefinitionEditRepository`, `ISpfModuleDefinitionEditRepository`. Definition-scoped comparers. Reference-file definition import (REQ-DEF-01…03). DIFF_MERGE definition CREATE/UPDATE (REQ-DEF-04…06). |
 | **LLD6c — ParameterDefinition Elements** | 1 PR | Element-path fieldPath handling. `updateElement` (or equivalent) exposed under the `SpfModuleDefinition` aggregate's edit repo — ParameterDefinition is part of that aggregate. Element-splicing reducer at commit for `elementsStructure` (parse serialized column, replace element by ID, re-serialize). |
 

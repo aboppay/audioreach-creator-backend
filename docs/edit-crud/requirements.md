@@ -68,7 +68,7 @@ These requirements define **what** the write path of the AudioReach Creator Back
 | **API-call atomic group (reference: `groupId`)** | The set of pending changes produced by a single API call. The group is the atomic boundary for undo and redo. It may also be supplied as a Stage or Unstage request's initial selection set, but API-call membership alone does not force every member to retain the same `changeStatus`. |
 | **`baseVersion`** | The reference-schema name for the captured version reference used at commit time for optimistic-lock drift detection. The requirement is drift detection; the specific storage representation is design. |
 | **Accumulated effective state** | The union of all pending field changes for one entity in one session, as seen through the read overlay. The mechanism (accumulated payload on one row, delta chain, snapshot, per-field rows) is design. |
-| **Reference / Base / Target** | The three files in a three-way DiffMerge workflow. Reference = original baseline; Base = evolved-from-reference source; Target = destination that receives selected changes. |
+| **Base / Reference / Target** | The three files in a three-way DiffMerge workflow. Base = common ancestor (older version); Reference = newer version whose changes are brought over; Target = destination that receives selected changes. `delta = Reference − Base`, `merged = Target + delta`. See `docs/diff-merge/requirements.md` D1. |
 | **Change unit** | A user-selectable unit of change in DiffMerge. May cover one field, several grouped fields on an entity, or several entities across tables (atomic cross-entity group). |
 | **Atomic cross-entity group** | A set of edit-actions across different entities/tables that must be staged and unstaged together, expressed by a shared identifier assigned by the diff-compare tool. |
 | **Selection dependency** | A directed relationship `A requires B` between change units. Staging A requires B to be staged; unstaging B requires A to be unstaged. The reverse implications do not apply unless separately encoded. |
@@ -291,9 +291,9 @@ The specific storage strategy that achieves the above (superseding the current e
 
 ## 9. DiffMerge — Three-Way Merge Workflow
 
-**REQ-TM-01:** The system shall accept three files from the user: Reference (original baseline), Base (evolved from Reference), and Target (destination that will receive selected changes).
+**REQ-TM-01:** The system shall accept three files from the user: Base (common ancestor), Reference (newer version, evolved from Base), and Target (destination that will receive selected changes). Two-way mode uses only Reference and Target. Details: `docs/diff-merge/requirements.md`.
 
-**REQ-TM-02:** The diff-compare tool shall compute what changed between Reference and Base, decide the granularity of each change (independently-selectable field, atomic multi-field group, cross-entity atomic group, or whole-entity replacement), and stage those changes against the Target file's active `DIFF_MERGE` session. The tool submits changes through the same edit-repository methods used by user-initiated writes; the specific submission mechanism (direct in-process invocation of the write path vs. an external wire format) is a design choice. Pure comparison (without staging) shall be an independently-invokable capability so that compare-only responses can be served without a session write.
+**REQ-TM-02:** The diff-compare tool shall compute what changed from Base to Reference (`delta = Reference − Base`), project it onto Target, decide the granularity of each change (independently-selectable field, atomic multi-field group, cross-entity atomic group, or whole-entity replacement), and stage those changes against the Target file's active `DIFF_MERGE` session. The tool submits changes through the same edit-repository methods used by user-initiated writes; the specific submission mechanism (direct in-process invocation of the write path vs. an external wire format) is a design choice. Pure comparison (without staging) shall be an independently-invokable capability so that compare-only responses can be served without a session write.
 
 **REQ-TM-03:** All change units produced by one diff-apply operation shall use the `STAGED` or `UNSTAGED` status selected by that operation's configuration. The default configuration is outside the edit-action storage redesign. User-initiated manual edits follow REQ-EA-04 / REQ-SESS-12: new manual slots start `STAGED`, while manual replacement of a tool-emitted slot preserves that slot's existing status.
 
@@ -302,6 +302,8 @@ The specific storage strategy that achieves the above (superseding the current e
 **REQ-TM-05:** `UNSTAGED` change units shall be discarded when the session ends.
 
 **REQ-TM-06 (Single diff application per session):** A diff may be applied at most once to an active `DIFF_MERGE` session. Re-applying a diff to the same session shall be rejected. To recompute or re-add diff changes, the user shall close the current session, start a fresh `DIFF_MERGE` session, and apply the diff there.
+
+**REQ-TM-07 (Clean session precondition):** A diff may be applied only to a `DIFF_MERGE` session that has no edit-actions yet. Otherwise the request shall be rejected with 409 (`SESSION_NOT_CLEAN`). See `docs/diff-merge/requirements.md` REQ-DM-50.
 
 ---
 
@@ -520,16 +522,14 @@ The specific storage strategy that achieves the above (superseding the current e
 ## 20. Out of Scope
 
 - DTO shapes, endpoint paths, request/response schemas.
-- The diff algorithm itself — owned by the diff-compare tool.
-- Conflict resolution UX in DiffMerge.
+- The diff algorithm and conflict resolution — specified in `docs/diff-merge/` (design.md, api.md).
 - Undo/redo in `DIFF_MERGE` mode.
 - Any change to `TUNING` or `DISCOVERY_WIZARD` mode behavior.
 - Concurrent sessions on the same file (single-active-session model per I1).
-- `cal-data` (CKV) and `tag-data` (TKV) parameter payloads.
 - Read overlay algorithm and query design.
 - Delete Module and last-module cascade delete design (requirement stated at high level).
 - `restore_points` mechanism.
-- Cross-file DiffMerge for content beyond what the diff-compare tool emits.
+- Cross-file DiffMerge content scope — specified in `docs/diff-merge/requirements.md` §5 (all .acdb/.awsp data, D3).
 
 ---
 
