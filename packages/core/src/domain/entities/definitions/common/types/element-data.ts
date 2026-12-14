@@ -38,6 +38,8 @@ export interface ConfigElementData extends ElementDataBase {
   type: typeof PARAMETER_ELEMENT_TYPE.ConfigElement;
   dataType: DataType;
   value: string;
+  /** Encoded scalar bits in conventional big-endian hex notation. */
+  encodedHex?: string;
   unit?: string;
   displayType?: DisplayType;
   policy?: string;

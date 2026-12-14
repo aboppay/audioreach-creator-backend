@@ -9,6 +9,7 @@ import type {
   ProjectHeaderMetadata,
   UsecaseDataDownloadModel,
   SubgraphDownloadModel,
+  SubgraphPropertyDownloadModel,
   ContainerDownloadModel,
   CalibrationDataDownloadModel,
   TagKeysDownloadModel,
@@ -279,6 +280,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       Array<{
         sourceSubgraphNaturalId: number;
         destSubgraphNaturalId: number;
+        sourceEncounterOrder?: number;
       }>
     >();
     for (const pair of pairRows) {
@@ -287,20 +289,27 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       pairsMap.get(ucId)!.push({
         sourceSubgraphNaturalId: pair.sourceSubgraph!.naturalId,
         destSubgraphNaturalId: pair.destSubgraph!.naturalId,
+        sourceEncounterOrder: pair.systemId,
       });
     }
 
-    return sortedRows.map(uc => ({
-      systemId: uc.systemId,
-      keyIds: this.extractKeyIds(uc),
-      valueIds: this.extractValueIds(uc),
-      subgraphIds: (uc.subgraphMemberships ?? [])
-        .map(membership => membership.subgraph!.naturalId)
-        .sort((a, b) => a - b),
-      subgraphPairs: pairsMap.get(uc.systemId) ?? [],
-      aliasId: uc.aliasId || undefined,
-      alias: uc.alias || undefined,
-    }));
+    return sortedRows.map(uc => {
+      const memberships = uc.subgraphMemberships ?? [];
+      return {
+        systemId: uc.systemId,
+        keyIds: this.extractKeyIds(uc),
+        valueIds: this.extractValueIds(uc),
+        subgraphIds: memberships
+          .map(membership => membership.subgraph!.naturalId)
+          .sort((a, b) => a - b),
+        sourceOrderedSubgraphIds: [...memberships]
+          .sort((left, right) => left.systemId - right.systemId)
+          .map(membership => membership.subgraph!.naturalId),
+        subgraphPairs: pairsMap.get(uc.systemId) ?? [],
+        aliasId: uc.aliasId || undefined,
+        alias: uc.alias || undefined,
+      };
+    });
   }
 
   private async fetchAllUsecases(fileSystemId: number): Promise<UseCaseRow[]> {
@@ -411,6 +420,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
 
     return subgraphRows.map(sg => ({
       naturalId: sg.naturalId,
+      sourceEncounterOrder: sg.systemId,
       spfProperties: spfMap.get(sg.naturalId) ?? [],
       driverProperties: driverMap.get(sg.naturalId) ?? [],
       modules: moduleMap.get(sg.naturalId) ?? [],
@@ -609,6 +619,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       .getRepository(ENTITY_NAMES.ControlLink)
       .createQueryBuilder('cl')
       .leftJoinAndSelect('cl.sourceSubgraph', 'sg')
+      .leftJoinAndSelect('cl.destSubgraph', 'dest_sg')
       .leftJoinAndSelect('cl.peerNodeA', 'peer1_node')
       .leftJoinAndSelect('peer1_node.spfModule', 'peer1_mod')
       .leftJoinAndSelect('cl.nodeAPort', 'peer1_port')
@@ -646,23 +657,11 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
   // ─── Subgraph build helpers ───────────────────────────────────────────────
 
   private buildPropertyMaps(rows: SubgraphPropertyDataRow[]): {
-    spfMap: Map<
-      number,
-      Array<{propertyNaturalId: number; payload: Uint8Array}>
-    >;
-    driverMap: Map<
-      number,
-      Array<{propertyNaturalId: number; payload: Uint8Array}>
-    >;
+    spfMap: Map<number, SubgraphPropertyDownloadModel[]>;
+    driverMap: Map<number, SubgraphPropertyDownloadModel[]>;
   } {
-    const spfMap = new Map<
-      number,
-      Array<{propertyNaturalId: number; payload: Uint8Array}>
-    >();
-    const driverMap = new Map<
-      number,
-      Array<{propertyNaturalId: number; payload: Uint8Array}>
-    >();
+    const spfMap = new Map<number, SubgraphPropertyDownloadModel[]>();
+    const driverMap = new Map<number, SubgraphPropertyDownloadModel[]>();
 
     for (const row of rows) {
       if (row.subgraph == null || row.payload == null) continue;
@@ -674,6 +673,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       target.get(sgId)!.push({
         propertyNaturalId: row.subgraphPropertyDefinition.naturalId,
         payload: row.payload,
+        sourceEncounterOrder: row.systemId,
       });
     }
 
@@ -689,6 +689,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       maxInputPorts: number;
       maxOutputPorts: number;
       properties: Array<{propertyNaturalId: number; payload: Uint8Array}>;
+      sourceEncounterOrder?: number;
     }>
   > {
     const map = new Map<
@@ -700,6 +701,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         maxInputPorts: number;
         maxOutputPorts: number;
         properties: Array<{propertyNaturalId: number; payload: Uint8Array}>;
+        sourceEncounterOrder?: number;
       }>
     >();
 
@@ -719,6 +721,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         maxOutputPorts: dataPorts.filter(
           dp => dp.portIoType === PORT_IO_TYPE.Output,
         ).length,
+        sourceEncounterOrder: sm.systemId,
         properties: (sm.spfModulePropertiesData ?? []).map(d => ({
           propertyNaturalId: d.propertyDefinition.naturalId,
           payload: d.payload,
@@ -736,6 +739,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       destinationInstanceNaturalId: number;
       destinationPortNaturalId: number;
       isInterGraph: boolean;
+      sourceSubgraphNaturalId: number;
+      destinationSubgraphNaturalId: number;
+      sourceEncounterOrder?: number;
     }>
   > {
     const map = new Map<
@@ -746,6 +752,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         destinationInstanceNaturalId: number;
         destinationPortNaturalId: number;
         isInterGraph: boolean;
+        sourceSubgraphNaturalId: number;
+        destinationSubgraphNaturalId: number;
+        sourceEncounterOrder?: number;
       }>
     >();
 
@@ -765,6 +774,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         destinationInstanceNaturalId: dl.destinationNode!.spfModule!.naturalId,
         destinationPortNaturalId: dl.destinationPort!.naturalId,
         isInterGraph,
+        sourceSubgraphNaturalId: srcSgId,
+        destinationSubgraphNaturalId: dl.destSubgraph!.naturalId,
+        sourceEncounterOrder: dl.systemId,
       };
       map.get(srcSgId)!.push(entry);
 
@@ -789,6 +801,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
       isInterGraph: boolean;
       heapId?: number;
       intentIds: number[];
+      sourceSubgraphNaturalId: number;
+      destinationSubgraphNaturalId: number;
+      sourceEncounterOrder?: number;
     }>
   > {
     const map = new Map<
@@ -801,6 +816,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         isInterGraph: boolean;
         heapId?: number;
         intentIds: number[];
+        sourceSubgraphNaturalId: number;
+        destinationSubgraphNaturalId: number;
+        sourceEncounterOrder?: number;
       }>
     >();
 
@@ -829,6 +847,9 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         isInterGraph: false,
         heapId: cl.heapId ?? undefined,
         intentIds,
+        sourceSubgraphNaturalId: cl.sourceSubgraph!.naturalId,
+        destinationSubgraphNaturalId: cl.destSubgraph!.naturalId,
+        sourceEncounterOrder: cl.systemId,
       });
     }
     return map;
@@ -1010,6 +1031,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         naturalId: number;
         payload: Uint8Array;
         pidType: string;
+        sourceEncounterOrder?: number;
       }>
     >();
     for (const row of paramRows) {
@@ -1018,6 +1040,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         naturalId: row.spfParameter!.naturalId,
         payload: row.payload!,
         pidType: row.spfParameter!.pidType,
+        sourceEncounterOrder: row.systemId,
       });
     }
 
@@ -1063,12 +1086,22 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         compareNumberArrays(currentKvCombo.keyIds, keyIds) !== 0 ||
         compareNumberArrays(currentKvCombo.valueIds, valueIds) !== 0
       ) {
-        currentKvCombo = {keyIds, valueIds, modules: []};
+        currentKvCombo = {
+          keyIds,
+          valueIds,
+          modules: [],
+          sourceEncounterOrder: ckv.systemId,
+        };
         currentSg.keyValueCombinations.push(currentKvCombo);
       }
+      currentKvCombo.sourceEncounterOrder = Math.min(
+        currentKvCombo.sourceEncounterOrder ?? ckv.systemId,
+        ckv.systemId,
+      );
 
       currentKvCombo.modules.push({
         naturalId: ckv.module!.naturalId,
+        sourceEncounterOrder: ckv.systemId,
         parameters: paramMap.get(ckv.systemId) ?? [],
       });
     }
@@ -1193,7 +1226,12 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
 
     const paramMap = new Map<
       number,
-      Array<{naturalId: number; payload: Uint8Array; pidType: string}>
+      Array<{
+        naturalId: number;
+        payload: Uint8Array;
+        pidType: string;
+        sourceEncounterOrder?: number;
+      }>
     >();
     for (const row of paramRows) {
       if (!paramMap.has(row.vcpmCkvSystemId))
@@ -1202,6 +1240,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         naturalId: row.vcpmParameter.naturalId,
         payload: row.payload,
         pidType: '',
+        sourceEncounterOrder: row.systemId,
       });
     }
 
@@ -1247,12 +1286,22 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         compareNumberArrays(currentKvCombo.keyIds, keyIds) !== 0 ||
         compareNumberArrays(currentKvCombo.valueIds, valueIds) !== 0
       ) {
-        currentKvCombo = {keyIds, valueIds, modules: []};
+        currentKvCombo = {
+          keyIds,
+          valueIds,
+          modules: [],
+          sourceEncounterOrder: ckv.systemId,
+        };
         currentSg.keyValueCombinations.push(currentKvCombo);
       }
+      currentKvCombo.sourceEncounterOrder = Math.min(
+        currentKvCombo.sourceEncounterOrder ?? ckv.systemId,
+        ckv.systemId,
+      );
 
       currentKvCombo.modules.push({
         naturalId: SPF_VCPM_MODULE_ID,
+        sourceEncounterOrder: ckv.systemId,
         parameters: paramMap.get(ckv.systemId) ?? [],
       });
     }
@@ -1430,7 +1479,10 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
   ): TagDataDownloadModel[] {
     const paramMap = new Map<
       number,
-      Array<{naturalId: number; payload: Uint8Array}>
+      Array<{
+        naturalId: number;
+        payload: Uint8Array;
+      }>
     >();
     for (const row of paramRows) {
       if (!paramMap.has(row.tkvSystemId)) paramMap.set(row.tkvSystemId, []);
@@ -1472,6 +1524,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         const tagKeyValues = vals.map(v => v.valueDef!.naturalId);
 
         current.tkvs.push({
+          sourceEncounterOrder: tkv.systemId,
           tagKeyValues,
           modules: [
             {
@@ -1554,7 +1607,11 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
     // Build param map: dkvSystemId → sorted parameters
     const paramMap = new Map<
       number,
-      Array<{naturalId: number; payload: Uint8Array}>
+      Array<{
+        naturalId: number;
+        payload: Uint8Array;
+        sourceEncounterOrder?: number;
+      }>
     >();
     for (const row of paramRows) {
       if (!paramMap.has(row.dkvSystemId)) paramMap.set(row.dkvSystemId, []);
@@ -1562,6 +1619,7 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         paramMap.get(row.dkvSystemId)!.push({
           naturalId: row.driverParameter!.naturalId,
           payload: row.payload,
+          sourceEncounterOrder: row.systemId,
         });
       }
     }
@@ -1588,13 +1646,23 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
           naturalId: moduleDefinitionId,
           keyIds,
           ckvs: [],
+          sourceEncounterOrder: dkv.systemId,
         });
         groupOrder.push(groupKey);
       }
 
       const parameters = paramMap.get(dkv.systemId) ?? [];
       if (parameters.length > 0) {
-        groupMap.get(groupKey)!.ckvs.push({valueIds, parameters});
+        const group = groupMap.get(groupKey)!;
+        group.sourceEncounterOrder = Math.min(
+          group.sourceEncounterOrder ?? dkv.systemId,
+          dkv.systemId,
+        );
+        group.ckvs.push({
+          valueIds,
+          parameters,
+          sourceEncounterOrder: dkv.systemId,
+        });
       }
     }
 
@@ -1837,12 +1905,14 @@ export class TypeOrmBulkReadQueryService implements BulkReadQueryService {
         map.set(row.spfModuleDefinitionSystemId, []);
       map.get(row.spfModuleDefinitionSystemId)!.push({
         paramNaturalId: row.naturalId,
+        sourceEncounterOrder: row.systemId,
         name: row.name ?? undefined,
         description: row.description ?? undefined,
         maxSize: row.maxSize,
         pidType: row.pidType,
         elementsStructure: row.elementsStructure ?? '[]',
         isReadOnly: Boolean(row.isReadOnly),
+        isPersistent: Boolean(row.isPersistent),
         isHidden: row.isHidden === true ? true : undefined,
         deprecated: row.deprecated ?? undefined,
         toolPolicies: row.toolPolicies ?? undefined,

@@ -81,6 +81,44 @@ importers:
         specifier: ^8.39.1
         version: 8.58.0(eslint@9.39.4)(typescript@5.9.3)
 
+  packages/acdb-convert:
+    dependencies:
+      '@arc/api':
+        specifier: workspace:*
+        version: link:../api
+      '@arc/core':
+        specifier: workspace:*
+        version: link:../core
+      '@arc/fs':
+        specifier: workspace:*
+        version: link:../infrastructure/fs
+      '@arc/logger':
+        specifier: workspace:*
+        version: link:../infrastructure/logger
+      '@arc/persistence':
+        specifier: workspace:*
+        version: link:../infrastructure/persistence
+      reflect-metadata:
+        specifier: ^0.2.2
+        version: 0.2.2
+      typeorm:
+        specifier: ^0.3.28
+        version: 0.3.28(sqlite3@5.1.7)(ts-node@10.9.2(@types/node@22.19.15)(typescript@5.9.3))
+    optionalDependencies:
+      '@arc/qwsp-codec':
+        specifier: workspace:*
+        version: link:../qwsp-codec
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.19.15
+      shx:
+        specifier: ^0.4.0
+        version: 0.4.0
+      typescript:
+        specifier: ^5.9.2
+        version: 5.9.3
+
   packages/api:
     dependencies:
       '@arc/core':
@@ -423,6 +461,22 @@ importers:
         version: 0.3.28(sqlite3@5.1.7)(ts-node@10.9.2(@types/node@22.19.15)(typescript@5.9.3))
       typescript:
         specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/qwsp-codec:
+    dependencies:
+      '@arc/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.19.15
+      shx:
+        specifier: ^0.4.0
+        version: 0.4.0
+      typescript:
+        specifier: ^5.9.2
         version: 5.9.3
 
 packages:

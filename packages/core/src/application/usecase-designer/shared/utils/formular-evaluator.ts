@@ -6,13 +6,21 @@
  * Evaluates an `arrayLenFormulaStr` expression and returns the numeric result.
  *
  * Supported syntax:
- * - Arithmetic operators: `+`, `-`, `*`, `/`
+ * - Arithmetic operators: `+`, `-`, `*`, `/` (see division note below)
  * - Parentheses for grouping: `(expr)` or `[expr]`
  * - Unary minus: `-expr`
  * - Integer and decimal literals: `42`, `3.14`
  * - Variables: any identifier resolved from the provided `variables` map
  * - Constants: `e` (Euler's number ≈ 2.718), `pi`
  * - Functions: `log(x)` (base-10 logarithm), `ln(x)` (natural log), `sqrt(x)`
+ *
+ * Division follows C semantics: `/` between two integer operands truncates
+ * toward zero (`1 / 3` is `0`, `-7 / 2` is `-3`); if either operand is
+ * non-integer (a decimal literal, `pi`, `sqrt(x)`, ...) it is float division.
+ * Array-length formulas come from C headers (h2xml), so float division leaks
+ * fractions into intermediate terms, e.g. PBE's
+ * `((xover_filter_order)/3 + 1)*5*2 + ...` would give 33.33 instead of 30 for
+ * xover_filter_order=1 and the parser would read past the payload.
  *
  * Throws on any parse or evaluation error (unknown variable, division by zero, etc.).
  */
@@ -57,7 +65,13 @@ export function evaluateFormula(
       skipWhitespace();
       const right = parseFactor();
       if (op === '/' && right === 0) throw new Error('Division by zero');
-      left = op === '*' ? left * right : left / right;
+      if (op === '*') {
+        left = left * right;
+      } else if (Number.isInteger(left) && Number.isInteger(right)) {
+        left = Math.trunc(left / right);
+      } else {
+        left = left / right;
+      }
       skipWhitespace();
     }
     return left;

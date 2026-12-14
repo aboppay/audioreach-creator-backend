@@ -324,7 +324,11 @@ describe('TypeOrmBulkReadQueryService - readUsecaseData', () => {
 
     expect(result).toHaveLength(1);
     expect(result[0].subgraphPairs).toEqual([
-      {sourceSubgraphNaturalId: 5000, destSubgraphNaturalId: 5001},
+      {
+        sourceSubgraphNaturalId: 5000,
+        destSubgraphNaturalId: 5001,
+        sourceEncounterOrder: expect.any(Number),
+      },
     ]);
   });
 });

@@ -103,6 +103,21 @@ export class BinaryDataReader {
     return this.view.byteLength - this.offset;
   }
 
+  getOffset(): number {
+    return this.offset;
+  }
+
+  slice(start: number, end: number): Uint8Array {
+    if (start < 0 || end < start || end > this.view.byteLength) {
+      throw new Error('Invalid binary slice range');
+    }
+    return new Uint8Array(
+      this.view.buffer,
+      this.view.byteOffset + start,
+      end - start,
+    ).slice();
+  }
+
   /**
    * Advances the offset to the next multiple of `alignment`.
    * No-op when the current offset is already aligned.

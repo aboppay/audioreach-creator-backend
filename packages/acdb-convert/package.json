@@ -1,0 +1,44 @@
+{
+  "name": "acdb-convert",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Convert AudioReach ACDB and AWSP/QWSP files to and from the ACDB Converter JSON tree",
+  "type": "module",
+  "main": "dist/bin.js",
+  "types": "dist/bin.d.ts",
+  "bin": {
+    "acdb-convert": "dist/bin.js"
+  },
+  "files": [
+    "dist/**/*",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc --incremental false",
+    "typecheck": "tsc --noEmit",
+    "start": "pnpm --filter acdb-convert... build && node ./dist/bin.js",
+    "package:folder": "node ./scripts/package-folder.mjs",
+    "clean": "shx rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@arc/api": "workspace:*",
+    "@arc/core": "workspace:*",
+    "@arc/fs": "workspace:*",
+    "@arc/logger": "workspace:*",
+    "@arc/persistence": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "typeorm": "^0.3.28"
+  },
+  "optionalDependencies": {
+    "@arc/qwsp-codec": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "shx": "^0.4.0",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "license": "BSD-3-Clause"
+}

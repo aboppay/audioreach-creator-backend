@@ -362,7 +362,12 @@ function parseConfigElement(
   element: ConfigElement,
   reader: BinaryDataReader,
 ): ConfigElementData {
+  const valueStart = reader.getOffset();
   const raw = readScalar(element.dataType, reader);
+  const encodedHex = [...reader.slice(valueStart, reader.getOffset())]
+    .reverse()
+    .map(byte => byte.toString(16).padStart(2, '0'))
+    .join('');
   const value = raw instanceof Uint8Array ? toHex(raw) : raw.toString();
   return {
     type: PARAMETER_ELEMENT_TYPE.ConfigElement,
@@ -372,6 +377,7 @@ function parseConfigElement(
     subgroup: element.subgroup,
     isReadOnly: element.isReadOnly ?? false,
     dataType: element.dataType,
+    encodedHex: `0x${encodedHex.toUpperCase()}`,
     unit: element.unitStr,
     displayType: normalizeDisplayType(element.displayType),
     policy: element.policy,

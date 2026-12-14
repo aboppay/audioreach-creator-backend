@@ -797,6 +797,28 @@ export * from './domain/entities/definitions/subgraph/subgraph-ids.js';
 // AWSP serializer v1 - configuration types (MODULE_PORT_STRATEGIES, PROCESSOR_DOMAINS, etc.)
 // MODULE_PORT_STRATEGIES canonical source is domain/entities/common/enums/module-port-strategy.ts
 export * from './application/file-operations/shared/awsp-serializers/v1/configuration/index.js';
+export {
+  AwspFileEnvelopeCodec,
+  type AwspFileEnvelope,
+  type QwspCodecPort,
+} from './application/file-operations/shared/awsp-file-envelope-codec.js';
+export type {
+  DownloadEntities,
+  BulkReadQueryService,
+} from './application/ports/persistence/query-services/bulk-read/bulk-read-query-service.js';
+export {AcdbFileSerializer} from './application/file-operations/download-file/services/acdb-file-serializer.js';
+export {AwspFileSerializer} from './application/file-operations/download-file/services/awsp-file-serializer.js';
+export {
+  JsonTreeWriter,
+  JsonTreeEntityBuilder,
+  type JsonTreeInput,
+} from './application/file-operations/json-tree/json-tree-mapper.js';
+export {
+  parseParameterData,
+  convertParamDefinition,
+} from './application/usecase-designer/shared/parse-elements.js';
+export {serializeParameterData} from './application/usecase-designer/shared/serialize-elements.js';
+export type {ElementData} from './domain/entities/definitions/common/types/element-data.js';
 
 // Port ID calculator — gap-filling natural ID generation for dynamic ports
 export {

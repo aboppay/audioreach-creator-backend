@@ -11,6 +11,7 @@ import type {FileSystemPort} from '../../../ports/file-system/file-system.port.j
 import type {WorkerPoolPort} from '../../../ports/worker/worker-pool.port.js';
 import type {Logger} from '../../../../shared/types/logger.interface.js';
 import type {ProfilerPort} from '../../../ports/profiling/profiler.port.js';
+import type {WorkspaceJsonDocuments} from '../download-file.query.js';
 import {
   PROFILER_OPERATIONS,
   MEMORY_SNAPSHOTS,
@@ -22,6 +23,10 @@ import {AwspFileSerializer} from './awsp-file-serializer.js';
 export interface DownloadOptions {
   /** When true, serialize ACDB and AWSP sequentially. Default: false (parallel). */
   sequential?: boolean;
+  /** Pass-through AWSP JSON entries supplied by an imported JSON tree. */
+  workspaceDocuments?: WorkspaceJsonDocuments;
+  /** Relative ACDB path stored in the AWSP header. */
+  acdbFilePath?: string;
 }
 
 export interface DownloadResult {
@@ -58,11 +63,12 @@ export class DownloadFileOrchestrator {
    */
   private async serializeFiles(
     entities: DownloadEntities,
+    options: DownloadOptions,
   ): Promise<DownloadResult> {
-    if (this.shouldUseWorkers()) {
+    if (this.shouldUseWorkers() && !options.workspaceDocuments) {
       return this.serializeFilesParallel(entities);
     }
-    return this.serializeFilesSequential(entities);
+    return this.serializeFilesSequential(entities, options);
   }
 
   /**
@@ -70,6 +76,7 @@ export class DownloadFileOrchestrator {
    */
   private async serializeFilesSequential(
     entities: DownloadEntities,
+    options: DownloadOptions,
   ): Promise<DownloadResult> {
     const acdbSerializer = new AcdbFileSerializer(
       undefined,
@@ -79,7 +86,10 @@ export class DownloadFileOrchestrator {
     const awspSerializer = new AwspFileSerializer(this.fileSystem, this.logger);
 
     const acdbBuffer = await acdbSerializer.serialize(entities);
-    const awspBuffer = await awspSerializer.serialize(entities);
+    const awspBuffer = await awspSerializer.serialize(entities, {
+      acdbFilePath: options.acdbFilePath,
+      workspaceDocuments: options.workspaceDocuments,
+    });
 
     return {acdbBuffer, awspBuffer};
   }
@@ -118,6 +128,7 @@ export class DownloadFileOrchestrator {
   async orchestrate(
     fileSystemId: number,
     _fileNames: {acdb: string; awsp: string},
+    options: DownloadOptions = {},
   ): Promise<DownloadResult> {
     this.profiler?.start(PROFILER_OPERATIONS.FILE_ORCHESTRATION);
     this.profiler?.snapshot(MEMORY_SNAPSHOTS.BEFORE_PARSING);
@@ -142,7 +153,7 @@ export class DownloadFileOrchestrator {
 
     // Step 2: Serialize to files (parallel or sequential)
     this.profiler?.start(PROFILER_OPERATIONS.CHUNK_PARSING);
-    const result = await this.serializeFiles(entities);
+    const result = await this.serializeFiles(entities, options);
     const serializeMetrics = this.profiler?.end(
       PROFILER_OPERATIONS.CHUNK_PARSING,
     );

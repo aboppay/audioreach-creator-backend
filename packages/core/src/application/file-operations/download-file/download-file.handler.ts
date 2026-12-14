@@ -55,7 +55,10 @@ export class DownloadFileHandler implements QueryHandler<
       this.profiler,
     );
 
-    const result = await orchestrator.orchestrate(fileSystemId, fileNames);
+    const result = await orchestrator.orchestrate(fileSystemId, fileNames, {
+      workspaceDocuments: query.options?.workspaceDocuments,
+      acdbFilePath: query.options?.acdbFilePath,
+    });
 
     return {
       acdbFile: {

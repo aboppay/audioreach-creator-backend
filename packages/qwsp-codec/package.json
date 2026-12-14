@@ -1,0 +1,35 @@
+{
+  "name": "@arc/qwsp-codec",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional QWSP workspace payload codec for acdb-convert",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "clean": "shx rm -rf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@arc/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "shx": "^0.4.0",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "license": "BSD-3-Clause"
+}

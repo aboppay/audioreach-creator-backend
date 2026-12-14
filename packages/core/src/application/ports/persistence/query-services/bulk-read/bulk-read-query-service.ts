@@ -30,6 +30,8 @@ export interface SubgraphPropertyDownloadModel {
   propertyNaturalId: number;
   /** Binary property payload */
   payload: Uint8Array;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
 }
 
 /**
@@ -41,6 +43,8 @@ export interface ContainerPropertyDownloadModel {
   propertyNaturalId: number;
   /** Binary property payload */
   payload: Uint8Array;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
 }
 
 /**
@@ -70,6 +74,8 @@ export interface ModuleDownloadModel {
   maxOutputPorts: number;
   /** Module properties (heap IDs, etc.) */
   properties: Array<{propertyNaturalId: number; payload: Uint8Array}>;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
 }
 
 /**
@@ -84,8 +90,14 @@ export interface DataLinkDownloadModel {
   destinationInstanceNaturalId: number;
   /** Destination port ID */
   destinationPortNaturalId: number;
-  /** Whether link crosses subgraph boundaries */
+  /** Whether this is an INTER_USECASE link; pair links remain false. */
   isInterGraph: boolean;
+  /** Natural ID of the source subgraph (needed when an endpoint instance is unresolved). */
+  sourceSubgraphNaturalId?: number;
+  /** Natural ID of the destination subgraph (needed when an endpoint instance is unresolved). */
+  destinationSubgraphNaturalId?: number;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
 }
 
 /**
@@ -100,12 +112,18 @@ export interface ControlLinkDownloadModel {
   peer2InstanceNaturalId: number;
   /** Second peer port ID */
   peer2PortNaturalId: number;
-  /** Whether link crosses subgraph boundaries */
+  /** Whether this is an INTER_USECASE link; pair links remain false. */
   isInterGraph: boolean;
   /** Heap ID for control link */
   heapId?: number;
   /** Intent IDs for control link */
   intentIds: number[];
+  /** Natural ID of the source subgraph (needed when an endpoint instance is unresolved). */
+  sourceSubgraphNaturalId?: number;
+  /** Natural ID of the destination subgraph (needed when an endpoint instance is unresolved). */
+  destinationSubgraphNaturalId?: number;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
 }
 
 /**
@@ -138,6 +156,8 @@ export interface VoiceTagDownloadModel {
 export interface SubgraphDownloadModel {
   /** Subgraph natural ID */
   naturalId: number;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
   /** SPF orchestrator properties (PROPERTY_TYPE.Spf) — includes scenario ID payload used for voice detection */
   spfProperties: SubgraphPropertyDownloadModel[];
   /** Driver-section properties (PROPERTY_TYPE.Driver), serialized before the SPF orchestrator block */
@@ -170,10 +190,14 @@ export interface UsecaseDataDownloadModel {
   /** Subgraph IDs (natural IDs from ACDB file) */
   subgraphIds: number[];
 
+  /** Same memberships in source encounter order for JSON-tree projections. */
+  sourceOrderedSubgraphIds?: number[];
+
   /** Subgraph connection pairs */
   subgraphPairs: Array<{
     sourceSubgraphNaturalId: number;
     destSubgraphNaturalId: number;
+    sourceEncounterOrder?: number;
   }>;
 
   /** Usecase alias ID (natural ID stored in use_cases.alias_id). Optional — absent for files without GALS chunk. */
@@ -205,13 +229,16 @@ export interface CalibrationDataDownloadModel {
 
   /** Key-value combinations, sorted: subgraphNaturalId → keyIds → valueIds → moduleInstanceNaturalId */
   keyValueCombinations: Array<{
+    sourceEncounterOrder?: number;
     keyIds: number[];
     valueIds: number[];
     modules: Array<{
       naturalId: number;
+      sourceEncounterOrder?: number;
       parameters: Array<{
         naturalId: number;
         payload: Uint8Array;
+        sourceEncounterOrder?: number;
         /** Used by audio chunk builder for DOT2 grouping. Voice chunk builder ignores it. */
         pidType: string;
       }>;
@@ -237,6 +264,7 @@ export interface TagDataDownloadModel {
   tagNaturalId: number;
   numTagKeyValues: number; // count of key slots → written as MTLU header field
   tkvs: Array<{
+    sourceEncounterOrder?: number;
     tagKeyValues: number[]; // VALUE IDs sorted by keyNaturalId ASC → written into MTLU vector
     modules: Array<{
       naturalId: number;
@@ -276,14 +304,18 @@ export interface DriverCalibrationDownloadModel {
   keyIds: number[];
   /** CKV combinations for this (MID, keySet) group */
   ckvs: Array<{
+    sourceEncounterOrder?: number;
     /** VALUE IDs parallel to keyIds, sorted by keyNaturalId ASC — written to GCDT */
     valueIds: number[];
     /** Parameter payloads sorted by parameterNaturalId ASC — written to GCDE/GCDO */
     parameters: Array<{
       naturalId: number;
       payload: Uint8Array;
+      sourceEncounterOrder?: number;
     }>;
   }>;
+  /** Stable insertion order retained for source-order JSON projections. */
+  sourceEncounterOrder?: number;
 }
 
 /**
@@ -349,12 +381,14 @@ export interface TagDefinitionDownloadModel {
  */
 export interface SpfParamDefDownloadModel {
   paramNaturalId: number;
+  sourceEncounterOrder?: number;
   name?: string;
   description?: string;
   maxSize: number;
   pidType: string;
   elementsStructure: string; // raw JSON
   isReadOnly: boolean;
+  isPersistent?: boolean;
   isHidden?: boolean;
   deprecated?: boolean;
   toolPolicies?: string; // raw JSON array string

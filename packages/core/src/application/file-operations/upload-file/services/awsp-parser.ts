@@ -10,7 +10,9 @@ import type {WorkerPoolPort} from '../../../ports/worker/worker-pool.port.js';
 import type {WorkerTask} from '../../../ports/worker/worker-types.js';
 import type {JsonObject} from '../../../../shared/types/json-types.js';
 import {type DefinitionCollection} from '../models/parsed-awsp.js';
-import {BinaryUtils} from '../../../../shared/utilities/binary-utils.js';
+import {AwspFileEnvelopeCodec} from '../../shared/awsp-file-envelope-codec.js';
+import type {Logger} from '../../../../shared/types/logger.interface.js';
+import {withFunctionTraceLogger} from '../../../../shared/types/logger.interface.js';
 import {type AwspFileHeader} from '../../shared/awsp-serializers/headers/index.js';
 import {
   type WorkspaceFileVersion,
@@ -38,8 +40,6 @@ import {
   ProcessorDefinition,
   ContainerType,
 } from '../../shared/awsp-serializers/v1/definitions/index.js';
-
-const AWSP_MAGIC = 'AWSP';
 
 export class AwspUnsupportedVersionError extends Error {
   constructor(public readonly version: WorkspaceFileVersion) {
@@ -100,7 +100,10 @@ export interface DefinitionParseInput {
  * Contains all definition parsing business logic with parallel processing support.
  */
 export class AwspParser {
-  constructor(private readonly workerPool?: WorkerPoolPort) {}
+  constructor(
+    private readonly workerPool?: WorkerPoolPort,
+    private readonly logger?: Logger,
+  ) {}
 
   /**
    * Static method for parsing definitions in worker threads.
@@ -294,53 +297,11 @@ export class AwspParser {
     header: AwspFileHeader;
     zipData: Uint8Array;
   } {
-    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-    let offset = 0;
-
-    if (data.byteLength < BinaryUtils.SIZEOF_UINT32) {
-      throw new Error('AWSP file too small to contain magic bytes');
-    }
-    const magic = new TextDecoder('ascii').decode(data.subarray(0, 4));
-    if (magic !== AWSP_MAGIC) {
-      throw new Error(
-        `Invalid AWSP magic bytes: expected "${AWSP_MAGIC}", got "${magic}"`,
-      );
-    }
-    offset += BinaryUtils.SIZEOF_UINT32;
-
-    if (data.byteLength < offset + BinaryUtils.SIZEOF_UINT32) {
-      throw new Error('AWSP file truncated: missing header length field');
-    }
-    const headerLength = BinaryUtils.readUint32(view, offset);
-    offset += BinaryUtils.SIZEOF_UINT32;
-
-    if (data.byteLength < offset + headerLength) {
-      throw new Error(
-        `AWSP file truncated: header length ${headerLength} exceeds file size`,
-      );
-    }
-    const headerJson = new TextDecoder('utf8').decode(
-      data.subarray(offset, offset + headerLength),
-    );
-    offset += headerLength;
-
-    const rawHeader: unknown = JSON.parse(headerJson);
-
-    if (data.byteLength < offset + BinaryUtils.SIZEOF_UINT32) {
-      throw new Error('AWSP file truncated: missing raw data length field');
-    }
-    const rawLength = BinaryUtils.readUint32(view, offset);
-    offset += BinaryUtils.SIZEOF_UINT32;
-
-    if (data.byteLength < offset + rawLength) {
-      throw new Error(
-        `AWSP file truncated: raw data length ${rawLength} exceeds file size`,
-      );
-    }
-    const zipData = data.subarray(offset, offset + rawLength);
-
-    const header = parseAwspHeader(rawHeader);
-    return {header, zipData};
+    return withFunctionTraceLogger(this.logger, () => {
+      const envelope = AwspFileEnvelopeCodec.decode(data);
+      const header = parseAwspHeader(envelope.header);
+      return {header, zipData: envelope.payload};
+    });
   }
 
   /**
